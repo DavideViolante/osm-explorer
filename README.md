@@ -10,6 +10,10 @@
 
 ---
 
+![OSM Explorer preview](image.png)
+
+---
+
 ## ✨ Features
 
 | Feature | Description |
