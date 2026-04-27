@@ -1,0 +1,28 @@
+{
+  "name": "osm-explorer",
+  "version": "1.0.0",
+  "description": "Interactive OpenStreetMap explorer with self-hosted tile server, PostGIS backend and MapLibre/Mapbox GL frontend",
+  "private": true,
+  "workspaces": ["backend", "frontend"],
+  "scripts": {
+    "dev": "concurrently \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "docker:watch": "node dev/docker-restart-watcher.js",
+    "build": "npm run build -w backend && npm run build -w frontend",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "seed": "npm run seed -w backend",
+    "lint": "npm run lint -w backend && npm run lint -w frontend",
+    "typecheck": "npm run typecheck -w backend && npm run typecheck -w frontend",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "playwright": "^1.36.0",
+    "@playwright/test": "^1.36.0",
+    "chokidar": "^3.5.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

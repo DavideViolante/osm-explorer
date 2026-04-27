@@ -1,0 +1,82 @@
+version: "3.9"
+
+services:
+  # ─── PostgreSQL + PostGIS ────────────────────────────────────────────────
+  db:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: osm_postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-osm_explorer}
+      POSTGRES_USER: ${POSTGRES_USER:-osm_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-osm_password}
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U osm_user -d osm_explorer"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─── TileServer GL (self-hosted vector tiles) ────────────────────────────
+  tileserver:
+    image: maptiler/tileserver-gl:latest
+    container_name: osm_tileserver
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./tileserver:/data
+    command: "--config /data/config.json --port 8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ─── Backend API ─────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: osm_backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_URL: postgresql://${POSTGRES_USER:-osm_user}:${POSTGRES_PASSWORD:-osm_password}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-osm_explorer}
+      TILESERVER_URL: http://tileserver:8080
+      OVERPASS_API_URL: https://overpass-api.de/api/interpreter
+    ports:
+      - "3001:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+      
+    volumes:
+      - ./backend/dist:/app/dist:ro
+
+  # ─── Frontend (Nginx) ─────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: osm_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    environment:
+      VITE_API_URL: http://localhost:3001
+      VITE_TILESERVER_URL: http://localhost:8080
+
+volumes:
+  postgis_data:
+
+networks:
+  default:
+    name: osm_network

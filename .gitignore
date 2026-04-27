@@ -1,0 +1,33 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+*.local
+
+# Compiled backend (bind-mounted into Docker)
+backend/dist/
+
+# Playwright test artefacts
+test-results/
+playwright-report/
+
+# TileServer data (too large for git)
+tileserver/mbtiles/
+tileserver/fonts/
+tileserver/sprites/
+
+# Docker volumes
+postgres_data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# Logs
+*.log
+npm-debug.log*

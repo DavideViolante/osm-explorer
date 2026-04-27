@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OSM Explorer — Interactive OpenStreetMap Data Browser</title>
+  <meta name="description" content="Explore OpenStreetMap data with self-hosted vector tiles, PostGIS and MapLibre GL JS" />
+
+  <!-- MapLibre GL CSS -->
+  <link href="https://unpkg.com/maplibre-gl@4.4.1/dist/maplibre-gl.css" rel="stylesheet" />
+
+  <style>
+    /* ─── CSS Variables & Reset ─────────────────────────────────────────── */
+    :root {
+      --bg-primary: #0a0e1a;
+      --bg-secondary: #111827;
+      --bg-panel: rgba(10, 14, 26, 0.92);
+      --bg-card: rgba(17, 24, 39, 0.95);
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --accent-green: #34d399;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #475569;
+      --border: rgba(148, 163, 184, 0.1);
+      --border-accent: rgba(56, 189, 248, 0.3);
+      --shadow: 0 8px 32px rgba(0,0,0,0.4);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font-mono: "JetBrains Mono", "Fira Code", monospace;
+      --font-sans: "DM Sans", "Inter", system-ui, sans-serif;
+      --panel-w: 360px;
+      --transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      overflow: hidden;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ─── Fonts ─────────────────────────────────────────────────────────── */
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap');
+
+    /* ─── Header ─────────────────────────────────────────────────────────── */
+    #header {
+      height: 52px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 12px;
+      backdrop-filter: blur(12px);
+      z-index: 100;
+      flex-shrink: 0;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.3px;
+    }
+    .logo-icon {
+      width: 28px; height: 28px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px;
+    }
+
+    /* ─── Search bar ─────────────────────────────────────────────────────── */
+    #search-wrapper {
+      flex: 1;
+      max-width: 480px;
+      position: relative;
+    }
+    #search-input {
+      width: 100%;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 16px 7px 38px;
+      color: var(--text-primary);
+      font-size: 13.5px;
+      font-family: var(--font-sans);
+      outline: none;
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+    #search-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56,189,248,0.15);
+    }
+    #search-input::placeholder { color: var(--text-muted); }
+    .search-icon {
+      position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      color: var(--text-muted); pointer-events: none; font-size: 14px;
+    }
+
+    /* search dropdown */
+    #search-dropdown {
+      position: absolute; top: calc(100% + 6px); left: 0; right: 0;
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); z-index: 200;
+      box-shadow: var(--shadow); overflow: hidden;
+      display: none;
+    }
+    #search-dropdown.open { display: block; }
+    .search-result-item {
+      padding: 10px 14px; cursor: pointer; font-size: 13px;
+      display: flex; align-items: center; gap: 8px;
+      border-bottom: 1px solid var(--border); transition: background var(--transition);
+    }
+    .search-result-item:last-child { border-bottom: none; }
+    .search-result-item:hover { background: rgba(56,189,248,0.08); }
+    .search-result-icon { font-size: 16px; }
+
+    /* ─── Header controls ────────────────────────────────────────────────── */
+    .header-controls { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+
+    .control-btn {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      padding: 5px 10px; border-radius: 6px; cursor: pointer;
+      font-size: 12px; font-family: var(--font-sans);
+      transition: all var(--transition); white-space: nowrap;
+    }
+    .control-btn:hover { background: rgba(56,189,248,0.1); color: var(--accent); border-color: var(--border-accent); }
+    .control-btn.active { background: rgba(56,189,248,0.15); color: var(--accent); border-color: var(--accent); }
+
+    /* ─── Main layout ────────────────────────────────────────────────────── */
+    #main { flex: 1; display: flex; overflow: hidden; position: relative; }
+    #map-container { flex: 1; position: relative; }
+    #map { width: 100%; height: 100%; }
+
+    /* ─── Side panel ─────────────────────────────────────────────────────── */
+    #side-panel {
+      width: var(--panel-w);
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      backdrop-filter: blur(12px);
+      transition: transform var(--transition);
+      z-index: 50;
+      overflow: hidden;
+    }
+    #side-panel.collapsed { transform: translateX(calc(-1 * var(--panel-w))); }
+
+    .panel-section {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .panel-label {
+      font-size: 10px; font-weight: 600; letter-spacing: 1.2px;
+      text-transform: uppercase; color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    /* category filters */
+    .category-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    }
+    .cat-btn {
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 10px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: rgba(255,255,255,0.03);
+      color: var(--text-secondary); font-size: 12px; cursor: pointer;
+      transition: all var(--transition); font-family: var(--font-sans);
+    }
+    .cat-btn:hover { border-color: var(--border-accent); color: var(--text-primary); background: rgba(56,189,248,0.05); }
+    .cat-btn.active { border-color: currentColor; background: color-mix(in srgb, currentColor 12%, transparent); }
+    .cat-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+    /* radius slider */
+    .slider-row { display: flex; align-items: center; gap: 10px; }
+    input[type="range"] {
+      flex: 1; accent-color: var(--accent); cursor: pointer;
+      height: 4px;
+    }
+    .slider-val { font-size: 12px; color: var(--accent); font-family: var(--font-mono); min-width: 44px; text-align: right; }
+
+    /* POI list */
+    #poi-list { flex: 1; overflow-y: auto; padding: 8px; }
+    #poi-list::-webkit-scrollbar { width: 4px; }
+    #poi-list::-webkit-scrollbar-track { background: transparent; }
+    #poi-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .poi-card {
+      padding: 10px 12px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); margin-bottom: 6px;
+      cursor: pointer; transition: all var(--transition);
+      background: rgba(255,255,255,0.02);
+    }
+    .poi-card:hover { border-color: var(--border-accent); background: rgba(56,189,248,0.05); transform: translateX(2px); }
+    .poi-card-name { font-size: 13px; font-weight: 500; margin-bottom: 4px; }
+    .poi-card-meta { display: flex; align-items: center; gap: 6px; }
+    .poi-badge {
+      font-size: 10px; padding: 2px 6px; border-radius: 4px;
+      font-weight: 500; text-transform: capitalize;
+    }
+    .poi-distance { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+
+    .empty-state {
+      text-align: center; padding: 40px 16px; color: var(--text-muted);
+    }
+    .empty-state-icon { font-size: 36px; margin-bottom: 10px; }
+    .empty-state p { font-size: 13px; }
+
+    /* ─── Map overlay controls ───────────────────────────────────────────── */
+    #map-controls {
+      position: absolute; bottom: 32px; right: 16px;
+      display: flex; flex-direction: column; gap: 6px; z-index: 10;
+    }
+    .map-ctrl-btn {
+      background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--text-secondary); padding: 8px 12px; border-radius: var(--radius-sm);
+      cursor: pointer; font-size: 12px; font-family: var(--font-sans);
+      transition: all var(--transition); backdrop-filter: blur(8px);
+    }
+    .map-ctrl-btn:hover { color: var(--accent); border-color: var(--border-accent); }
+
+    /* ─── Stats bar ─────────────────────────────────────────────────────── */
+    #stats-bar {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      height: 28px; background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; padding: 0 12px; gap: 16px;
+      font-size: 11px; color: var(--text-muted);
+      backdrop-filter: blur(8px);
+    }
+    .stat-item { display: flex; align-items: center; gap: 5px; }
+    .stat-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-green); }
+
+    /* ─── Toast notifications ────────────────────────────────────────────── */
+    #toast-container {
+      position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%);
+      z-index: 999; display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+    }
+    .toast {
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 16px;
+      font-size: 13px; color: var(--text-primary);
+      box-shadow: var(--shadow); pointer-events: auto;
+      animation: toastIn 0.3s ease;
+    }
+    .toast.success { border-color: rgba(52,211,153,0.4); color: var(--accent-green); }
+    .toast.error { border-color: rgba(239,68,68,0.4); color: #f87171; }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* ─── Popup styles ───────────────────────────────────────────────────── */
+    .maplibregl-popup-content {
+      background: var(--bg-card) !important;
+      color: var(--text-primary) !important;
+      border: 1px solid var(--border) !important;
+      border-radius: var(--radius) !important;
+      padding: 0 !important;
+      box-shadow: var(--shadow) !important;
+      font-family: var(--font-sans) !important;
+    }
+    .maplibregl-popup-tip { display: none !important; }
+    .popup-content { padding: 14px; min-width: 200px; }
+    .popup-header { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
+    .popup-header h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    .popup-badge {
+      display: inline-block; font-size: 10px; padding: 2px 7px;
+      border-radius: 4px; font-weight: 500; text-transform: capitalize; margin-right: 6px;
+    }
+    .popup-distance { font-size: 11px; color: var(--text-muted); font-family: var(--font-mono); }
+    .popup-tags { margin-bottom: 10px; }
+    .popup-tag {
+      display: flex; justify-content: space-between;
+      font-size: 11px; color: var(--text-muted); padding: 2px 0;
+    }
+    .popup-tag span:first-child { color: var(--text-secondary); }
+    .popup-actions { display: flex; gap: 6px; }
+    .popup-btn {
+      flex: 1; padding: 6px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: transparent;
+      color: var(--text-secondary); font-size: 11px; cursor: pointer;
+      transition: all var(--transition); font-family: var(--font-sans);
+    }
+    .popup-btn:hover { background: rgba(255,255,255,0.05); color: var(--text-primary); }
+    .popup-btn-primary { background: rgba(56,189,248,0.15) !important; color: var(--accent) !important; border-color: var(--accent) !important; }
+
+    /* ─── User location marker ───────────────────────────────────────────── */
+    .user-location-marker { position: relative; width: 20px; height: 20px; }
+    .user-location-marker .dot {
+      width: 14px; height: 14px; background: var(--accent);
+      border-radius: 50%; border: 2px solid white;
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    }
+    .user-location-marker .pulse {
+      width: 40px; height: 40px;
+      background: rgba(56,189,248,0.2); border-radius: 50%;
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      animation: pulse 2s ease-out infinite;
+    }
+    @keyframes pulse { 0% { transform: translate(-50%, -50%) scale(0.5); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(2); opacity: 0; } }
+
+    /* ─── Loading overlay ────────────────────────────────────────────────── */
+    #loading-overlay {
+      position: absolute; inset: 0; background: var(--bg-primary);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 1000; flex-direction: column; gap: 12px;
+      transition: opacity 0.5s ease;
+    }
+    #loading-overlay.hidden { opacity: 0; pointer-events: none; }
+    .loading-spinner {
+      width: 36px; height: 36px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { font-size: 13px; color: var(--text-muted); }
+
+    /* ─── Panel toggle button ────────────────────────────────────────────── */
+    #panel-toggle {
+      position: absolute; top: 50%; left: var(--panel-w);
+      transform: translateY(-50%);
+      background: var(--bg-card); border: 1px solid var(--border);
+      color: var(--text-secondary); width: 20px; height: 48px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; z-index: 60; border-radius: 0 6px 6px 0;
+      transition: all var(--transition); font-size: 11px;
+    }
+    #panel-toggle:hover { color: var(--accent); border-color: var(--border-accent); }
+    #side-panel.collapsed ~ #panel-toggle { left: 0; }
+
+    /* ─── Engine badge ───────────────────────────────────────────────────── */
+    #engine-badge {
+      position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+      background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 999px; padding: 4px 12px;
+      font-size: 11px; color: var(--text-muted);
+      font-family: var(--font-mono); z-index: 10; pointer-events: none;
+    }
+    #engine-badge span { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header id="header">
+    <div class="logo">
+      <div class="logo-icon">🗺</div>
+      <span>OSM Explorer</span>
+    </div>
+
+    <div id="search-wrapper">
+      <span class="search-icon">⌕</span>
+      <input id="search-input" type="text" placeholder="Search places, addresses…" autocomplete="off" />
+      <div id="search-dropdown"></div>
+    </div>
+
+    <div class="header-controls">
+      <button class="control-btn active" id="btn-engine-maplibre" title="Use MapLibre GL JS">MapLibre</button>
+      <button class="control-btn" id="btn-engine-mapbox" title="Use Mapbox GL JS">Mapbox</button>
+      <button class="control-btn" id="btn-theme-light">☀️ Light</button>
+      <button class="control-btn active" id="btn-theme-dark">🌙 Dark</button>
+      <button class="control-btn" id="btn-theme-tileserver">🖥 Self-hosted</button>
+      <button class="control-btn" id="btn-locate">📍 Locate me</button>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <div id="main">
+    <!-- Side panel -->
+    <aside id="side-panel">
+      <!-- Categories -->
+      <div class="panel-section">
+        <div class="panel-label">Filter by category</div>
+        <div class="category-grid" id="category-grid"></div>
+      </div>
+
+      <!-- Radius -->
+      <div class="panel-section">
+        <div class="panel-label">Search radius</div>
+        <div class="slider-row">
+          <input type="range" id="radius-slider" min="100" max="10000" value="2000" step="100" />
+          <span class="slider-val" id="radius-display">2.0 km</span>
+        </div>
+      </div>
+
+      <!-- POI list -->
+      <div class="panel-label" style="padding: 12px 16px 0; margin-bottom: 0;">Nearby places</div>
+      <div id="poi-list">
+        <div class="empty-state">
+          <div class="empty-state-icon">🔍</div>
+          <p>Click "Locate me" or search to find places near you</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Panel toggle -->
+    <button id="panel-toggle" title="Toggle panel">‹</button>
+
+    <!-- Map container -->
+    <div id="map-container">
+      <div id="map"></div>
+      <div id="engine-badge">Using <span id="engine-label">MapLibre GL JS</span></div>
+
+      <!-- Map overlay controls -->
+      <div id="map-controls">
+        <button class="map-ctrl-btn" id="btn-load-area">⬇ Load visible area</button>
+        <button class="map-ctrl-btn" id="btn-clear">✕ Clear markers</button>
+      </div>
+
+      <!-- Stats bar -->
+      <div id="stats-bar">
+        <div class="stat-item">
+          <div class="stat-dot"></div>
+          <span id="stat-pois">0 POIs loaded</span>
+        </div>
+        <div class="stat-item">
+          <span id="stat-coords">—</span>
+        </div>
+        <div class="stat-item" style="margin-left: auto;">
+          <span>© OpenStreetMap contributors</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading overlay -->
+  <div id="loading-overlay">
+    <div class="loading-spinner"></div>
+    <div class="loading-text">Loading OSM Explorer…</div>
+  </div>
+
+  <!-- Toast container -->
+  <div id="toast-container"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "version": 8,
+  "name": "OSM Bright",
+  "metadata": {
+    "mapbox:type": "template",
+    "openmaptiles:version": "3.x"
+  },
+  "sources": {
+    "osm-raster": {
+      "type": "raster",
+      "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      "tileSize": 256
+    }
+  },
+  "glyphs": "{fontstack}/{range}.pbf",
+  "sprite": "sprites/osm-bright/sprite",
+  "layers": [
+    {
+      "id": "osm-raster-layer",
+      "type": "raster",
+      "source": "osm-raster",
+      "paint": {}
+    }
+  ]
+}
